@@ -38,9 +38,9 @@ class Boldgrid_Backup_Eol_Notice {
 	 * Register hooks.
 	 */
 	public static function init() {
-		add_action( 'admin_notices', array( Boldgrid_Backup_Eol_Notice, 'render' ) );
-		add_action( 'network_admin_notices', array( Boldgrid_Backup_Eol_Notice, 'render' ) );
-		add_action( 'wp_ajax_' . self::AJAX_ACTION, array( Boldgrid_Backup_Eol_Notice, 'dismiss' ) );
+		add_action( 'admin_notices', array( __CLASS__, 'render' ) );
+		add_action( 'network_admin_notices', array( __CLASS__, 'render' ) );
+		add_action( 'wp_ajax_' . self::AJAX_ACTION, array( __CLASS__, 'dismiss' ) );
 	}
 
 	/**
