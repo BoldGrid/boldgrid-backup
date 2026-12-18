@@ -4,13 +4,15 @@ Tags: backup, cloud backup, database backup, restore, wordpress backup
 Requires at least: 5.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.17.5
+Stable tag: 1.17.6
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
-Automated backups, remote backup to Amazon S3 and Google Drive, stop website crashes before they happen and more. Total Upkeep is the backup solution you need.
+No longer receiving updates, security patches, or new development. Support for active customers remains through Friday, February 12, 2027.
 
 == Description ==
+Total Upkeep will no longer receive updates, security patches, or new development. Existing installs may continue to function, but compatibility with newer versions of WordPress may degrade over time. Local backups and restores may still work, but remote storage and other features that depend on our servers will no longer work. If you can still access remote backups, download any you need before Friday, February 12, 2027. Support for active customers remains available through Friday, February 12, 2027. On that date, this product and related services will be shut down, and product support will end.
+
 
 **Total Upkeep is more than just a "backup plugin." It can help stop website crashes before they even happen.**
 
@@ -134,6 +136,9 @@ Have a problem? First, take a look at our [Getting Started](https://www.boldgrid
 
 For the full changelog, including releases before 1.17.0, see the changelog.txt file included with the plugin.
 
+= 1.17.6 =
+* Notice: Added a dismissible admin notice that development and support for this product are ending.
+
 = 1.17.5 =
 Release Date: Nov 25, 2026
 * Improvement: Direct Transfer hardens staging path and database prefix handling. Thanks to Murad Akhmedov and Raphael P. Cigana for responsibly reporting these issues.
@@ -174,6 +179,9 @@ Release Date: Mar 14, 2025
 
 == Upgrade Notice ==
 
+= 1.17.6 =
+This is the final release. Total Upkeep will no longer receive updates, security patches, or new development. If you can still access remote backups, download any you need. Support for active customers remains available through Friday, February 12, 2027. On that date, product support will end.
+
 = 1.17.5 =
 Fixes and hardening for Direct Transfer, crontab scheduling, restore, and default backup exclusions.
 
@@ -188,3 +196,4 @@ BoldGrid Backup has become Total Upkeep.  Different name with the same great fea
 
 = 1.14.10 =
 Updating to Total Upkeep 1.14.10 will fix possible security issues related to the restore-info.json file and cli/env-info.php script.
+

@@ -1,3 +1,6 @@
+= 1.17.6 =
+* Notice: Added a dismissible admin notice that development and support for this product are ending.
+
 = 1.17.5 =
 Release Date: Nov 25, 2026
 * Improvement: Direct Transfer hardens staging path and database prefix handling. Thanks to Murad Akhmedov and Raphael P. Cigana for responsibly reporting these issues.

@@ -16,7 +16,7 @@
  *          Plugin Name: Total Upkeep
  *          Plugin URI: https://www.boldgrid.com/boldgrid-backup/
  *          Description: Automated backups, remote backup to Amazon S3 and Google Drive, stop website crashes before they happen and more. Total Upkeep is the backup solution you need.
- *          Version: 1.17.5
+ *          Version: 1.17.6
  *          Author: BoldGrid
  *          Author URI: https://www.boldgrid.com/
  *          License: GPL-2.0+
@@ -28,6 +28,12 @@
 // If this file is called directly, abort.
 if ( ! defined( 'WPINC' ) ) {
 	die();
+}
+
+
+if ( ! defined( 'BOLDGRID_BACKUP_EOL_NOTICE' ) ) {
+	define( 'BOLDGRID_BACKUP_EOL_NOTICE', true );
+	require_once dirname( __FILE__ ) . '/includes/class-boldgrid-backup-eol-notice.php';
 }
 
 // Define version.
