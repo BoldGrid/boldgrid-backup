@@ -131,6 +131,8 @@ class Test_Boldgrid_Backup_Admin_Cron extends WP_UnitTestCase {
 */7 * * * * php -d register_argc_argv="1" -qf "' . $this->site_c_base_path . 'cron/run-jobs.php" siteurl=https://example.com id=12345678 secret=notasecret > /dev/null 2>&1
 */8 * * * * php -d register_argc_argv="1" -qf "' . $this->site_c_base_path . 'cron/run_jobs.php" siteurl=https://example.com id=12345678 secret=notasecret > /dev/null 2>&1
 ';
+
+		delete_site_option( Boldgrid_Backup_Admin_Cron::CRONTAB_UPGRADE_ATTEMPTED_OPTION );
 	}
 
 	/**
@@ -1145,5 +1147,268 @@ class Test_Boldgrid_Backup_Admin_Cron extends WP_UnitTestCase {
 		$this->assertTrue(
 			$cron->entry_delete( '# Total Upkeep Test Entry (You can delete this line).' )
 		);
+	}
+
+	/**
+	 * Upgrade crontab entries must not probe crontab when the format version already matches.
+	 *
+	 * @since 1.17.5
+	 */
+	public function test_upgrade_crontab_entries_skips_when_version_matches() {
+		$cron = $this->getMockBuilder( Boldgrid_Backup_Admin_Cron::class )
+			->setConstructorArgs( array( $this->core ) )
+			->setMethods( array( 'add_all_crons' ) )
+			->getMock();
+
+		$cron->expects( $this->never() )->method( 'add_all_crons' );
+
+		$settings = get_site_option( 'boldgrid_backup_settings', array() );
+		if ( ! is_array( $settings ) ) {
+			$settings = array();
+		}
+		$settings['scheduler']       = 'cron';
+		$settings['crontab_version'] = $cron->crontab_version;
+		update_site_option( 'boldgrid_backup_settings', $settings );
+
+		$this->assertFalse( $cron->upgrade_crontab_entries() );
+	}
+
+	/**
+	 * A failed crontab upgrade must not rerun add_all_crons on the next admin_init.
+	 *
+	 * @since 1.17.5
+	 */
+	public function test_upgrade_crontab_entries_gates_failed_attempt() {
+		$this->core->scheduler->available = array(
+			'cron' => array(
+				'title' => 'Cron',
+			),
+		);
+
+		$cron = $this->getMockBuilder( Boldgrid_Backup_Admin_Cron::class )
+			->setConstructorArgs( array( $this->core ) )
+			->setMethods( array( 'add_all_crons' ) )
+			->getMock();
+
+		$cron->expects( $this->once() )->method( 'add_all_crons' )->willReturn( false );
+
+		$settings = get_site_option( 'boldgrid_backup_settings', array() );
+		if ( ! is_array( $settings ) ) {
+			$settings = array();
+		}
+		$settings['scheduler'] = 'cron';
+		unset( $settings['crontab_version'] );
+		update_site_option( 'boldgrid_backup_settings', $settings );
+
+		$this->assertFalse( $cron->upgrade_crontab_entries() );
+		$this->assertSame(
+			$cron->crontab_version,
+			get_site_option( Boldgrid_Backup_Admin_Cron::CRONTAB_UPGRADE_ATTEMPTED_OPTION )
+		);
+		$this->assertFalse( $cron->upgrade_crontab_entries() );
+	}
+
+	/**
+	 * Update cron must not rewrite crontab when get_all() cannot read it.
+	 *
+	 * @since 1.17.5
+	 */
+	public function test_update_cron_aborts_when_get_all_false() {
+		$cron = $this->getMockBuilder( Boldgrid_Backup_Admin_Cron::class )
+			->setConstructorArgs( array( $this->core ) )
+			->setMethods( array( 'get_all', 'entry_exists' ) )
+			->getMock();
+
+		$cron->method( 'get_all' )->willReturn( false );
+		$cron->method( 'entry_exists' )->willReturn( false );
+
+		$this->assertFalse(
+			$cron->update_cron( '# Total Upkeep Test Entry (You can delete this line).' )
+		);
+	}
+
+	/**
+	 * A failed crontab -l is not an empty crontab.
+	 *
+	 * @since 1.17.5
+	 */
+	public function test_interpret_crontab_list_rejects_failed_read() {
+		$cron = new Boldgrid_Backup_Admin_Cron( $this->core );
+
+		$failed = $cron->interpret_crontab_list( 1, '', '' );
+		$this->assertFalse( $failed['ok'] );
+
+		$missing = $cron->interpret_crontab_list( 1, '', 'no crontab for example' );
+		$this->assertTrue( $missing['ok'] );
+		$this->assertSame( '', $missing['contents'] );
+
+		$listed = $cron->interpret_crontab_list( 0, "* * * * * date >> heartbeat.log\n", '' );
+		$this->assertTrue( $listed['ok'] );
+		$this->assertStringContainsString( 'heartbeat.log', $listed['contents'] );
+	}
+
+	/**
+	 * A proc_open that cannot start falls back to exec. A crontab -l that ran does not.
+	 *
+	 * @since 1.17.5
+	 */
+	public function test_select_crontab_read_falls_back_only_when_proc_open_fails() {
+		$cron   = new Boldgrid_Backup_Admin_Cron( $this->core );
+		$method = new ReflectionMethod( Boldgrid_Backup_Admin_Cron::class, 'select_crontab_read' );
+
+		if ( PHP_VERSION_ID < 80100 ) {
+			$method->setAccessible( true );
+		}
+
+		$listing = array(
+			'ok'       => true,
+			'contents' => "* * * * * date >> heartbeat.log\n",
+		);
+		$failed  = array(
+			'ok'       => false,
+			'contents' => '',
+		);
+		$unopened = array(
+			'ok'          => false,
+			'contents'    => '',
+			'proc_failed' => true,
+		);
+		$exec = array(
+			'ok'       => true,
+			'contents' => "MAILTO=\"\"\n",
+		);
+
+		$kept = $method->invoke( $cron, $listing, $exec );
+		$this->assertSame( $listing, $kept );
+
+		$ran = $method->invoke( $cron, $failed, $exec );
+		$this->assertSame( $failed, $ran );
+
+		$fallback = $method->invoke( $cron, $unopened, $exec );
+		$this->assertSame( $exec, $fallback );
+
+		$neither = $method->invoke( $cron, $unopened, null );
+		$this->assertFalse( $neither['ok'] );
+		$this->assertArrayNotHasKey( 'proc_failed', $neither );
+	}
+
+	/**
+	 * Preflight names the reader that get_all() uses, not the retired file redirect.
+	 *
+	 * @since 1.17.5
+	 */
+	public function test_crontab_read_method_description_matches_reader() {
+		$cron      = new Boldgrid_Backup_Admin_Cron( $this->core );
+		$label     = $cron->crontab_read_method_description();
+		$available = Boldgrid_Backup_Admin_Cli::get_execution_functions();
+
+		if ( in_array( 'proc_open', $available, true ) ) {
+			$this->assertStringContainsString( 'proc_open', $label );
+		}
+
+		foreach ( array( 'exec', 'popen', 'passthru', 'system', 'shell_exec' ) as $function ) {
+			if ( in_array( $function, $available, true ) ) {
+				$this->assertStringContainsString( $function, $label );
+			}
+		}
+
+		if ( ! $available ) {
+			$this->assertStringContainsString( 'cannot be read', $label );
+		}
+
+		$partial = file_get_contents( dirname( __DIR__, 2 ) . '/admin/partials/boldgrid-backup-admin-test.php' );
+		$this->assertStringContainsString( 'crontab_read_method_description()', $partial );
+		$this->assertStringNotContainsString( 'Crontab output to file', $partial );
+	}
+
+	/**
+	 * Another reader runs only when proc_open and exec never started.
+	 *
+	 * @since 1.17.5
+	 */
+	public function test_more_crontab_readers_run_only_when_proc_and_exec_do_not_start() {
+		$cron   = new Boldgrid_Backup_Admin_Cron( $this->core );
+		$method = new ReflectionMethod( Boldgrid_Backup_Admin_Cron::class, 'crontab_should_try_more_readers' );
+
+		if ( PHP_VERSION_ID < 80100 ) {
+			$method->setAccessible( true );
+		}
+
+		$listing = array(
+			'ok'       => true,
+			'contents' => "* * * * * date >> heartbeat.log\n",
+		);
+		$unopened = array(
+			'ok'          => false,
+			'contents'    => '',
+			'proc_failed' => true,
+		);
+
+		$this->assertFalse( $method->invoke( $cron, $listing, null ) );
+		$this->assertFalse( $method->invoke( $cron, $unopened, $listing ) );
+		$this->assertTrue( $method->invoke( $cron, $unopened, null ) );
+		$this->assertTrue( $method->invoke( $cron, null, null ) );
+	}
+
+	/**
+	 * shell_exec has no exit code, so empty output is not an empty crontab.
+	 *
+	 * @since 1.17.5
+	 */
+	public function test_interpret_shell_crontab_rejects_unproven_empty_output() {
+		$cron   = new Boldgrid_Backup_Admin_Cron( $this->core );
+		$method = new ReflectionMethod( Boldgrid_Backup_Admin_Cron::class, 'interpret_shell_crontab' );
+
+		if ( PHP_VERSION_ID < 80100 ) {
+			$method->setAccessible( true );
+		}
+
+		$empty = $method->invoke( $cron, '' );
+		$this->assertFalse( $empty['ok'] );
+
+		$missing = $method->invoke( $cron, "no crontab for example\n" );
+		$this->assertTrue( $missing['ok'] );
+		$this->assertSame( '', $missing['contents'] );
+
+		$failed = $method->invoke( $cron, 'sh: crontab: command not found' );
+		$this->assertFalse( $failed['ok'] );
+
+		$listed = $method->invoke( $cron, "MAILTO=\"\"\n* * * * * date >> heartbeat.log\n" );
+		$this->assertTrue( $listed['ok'] );
+		$this->assertStringContainsString( 'heartbeat.log', $listed['contents'] );
+	}
+
+	/**
+	 * Adding a Total Upkeep line must keep unrelated crontab lines.
+	 *
+	 * @since 1.17.5
+	 */
+	public function test_update_cron_preserves_unrelated_lines() {
+		$existing = "MAILTO=\"\"\n* * * * * date >> heartbeat.log\n";
+		$entry    = '# Total Upkeep Test Entry 1 (You can delete this line).';
+
+		$cron = $this->getMockBuilder( Boldgrid_Backup_Admin_Cron::class )
+			->setConstructorArgs( array( $this->core ) )
+			->setMethods( array( 'get_all', 'entry_exists' ) )
+			->getMock();
+
+		$cron->method( 'entry_exists' )->willReturn( false );
+		$cron->method( 'get_all' )->willReturn( $existing );
+
+		$written  = null;
+		$callback = static function ( $can, $crontab ) use ( &$written ) {
+			$written = $crontab;
+			return false;
+		};
+
+		add_filter( 'boldgrid_backup_can_write_crontab', $callback, 20, 2 );
+
+		$cron->update_cron( $entry );
+
+		remove_filter( 'boldgrid_backup_can_write_crontab', $callback, 20 );
+
+		$this->assertTrue( is_string( $written ) );
+		$this->assertStringContainsString( 'heartbeat.log', $written );
+		$this->assertStringContainsString( 'Test Entry 1', $written );
 	}
 }
