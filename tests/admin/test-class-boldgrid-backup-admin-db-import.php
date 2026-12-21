@@ -60,8 +60,6 @@ class Test_Boldgrid_Backup_Admin_Db_Import extends \WP_UnitTestCase {
 	 * @since xxx
 	 */
 	public function set_up() {
-		global $wpdb;
-
 		$this->core = new \Boldgrid_Backup_Admin_Core();
 
 		$this->test_lines = array(
@@ -79,12 +77,37 @@ class Test_Boldgrid_Backup_Admin_Db_Import extends \WP_UnitTestCase {
 			'/*!50001 VIEW `test_view` AS select `wp_options`.`option_id` AS `option_id`,`wp_options`.`option_name` AS `option_name`,`wp_options`.`option_value` AS `option_value`,`wp_options`.`autoload` AS `autoload` from `wp_options` */;',
 		);
 
+		list( $definer_user, $definer_host ) = $this->expected_definer_account( $this->original_view_lines[2] );
+
 		$this->expected_view_lines = array(
 			'/*!50001 DROP VIEW IF EXISTS `test_view`*/;',
 			'/*!50001 CREATE ALGORITHM=UNDEFINED */',
-			'/*!50013 DEFINER=`' . DB_USER . '`@`localhost` SQL SECURITY DEFINER */',
+			'/*!50013 DEFINER=`' . $definer_user . '`@`' . $definer_host . '` SQL SECURITY DEFINER */',
 			'/*!50001 VIEW `test_view` AS select `wp_options`.`option_id` AS `option_id`,`wp_options`.`option_name` AS `option_name`,`wp_options`.`option_value` AS `option_value`,`wp_options`.`autoload` AS `autoload` from `wp_options` */;',
 		);
+	}
+
+	/**
+	 * Account fix_definer() writes for a dump line.
+	 *
+	 * The importer copies CURRENT_USER(). That host is not DB_HOST when the
+	 * test database is reached over TCP.
+	 *
+	 * @param string $line Dump line passed to fix_definer().
+	 * @return string[] Username and host.
+	 */
+	private function expected_definer_account( $line ) {
+		global $wpdb;
+
+		$current_user_string = $wpdb ? $wpdb->get_var( 'SELECT CURRENT_USER()' ) : '';
+
+		if ( ! empty( $current_user_string ) ) {
+			return explode( '@', $current_user_string );
+		}
+
+		$current_host = strpos( $line, '@`%`' ) ? '%' : DB_HOST;
+
+		return array( DB_USER, $current_host );
 	}
 
 	/**
@@ -171,10 +194,10 @@ class Test_Boldgrid_Backup_Admin_Db_Import extends \WP_UnitTestCase {
 		$db_import = new \Boldgrid_Backup_Admin_Db_Import();
 
 		$fixed_lines = $db_import->fix_view_statements( $this->original_view_lines );
-		$this->assertEquals( $fixed_lines, $this->expected_view_lines );
+		$this->assertEquals( $this->expected_view_lines, $fixed_lines );
 
 		$unchanged_lines = $db_import->fix_view_statements( $this->test_lines );
-		$this->assertEquals( $unchanged_lines, $this->test_lines );
+		$this->assertEquals( $this->test_lines, $unchanged_lines );
 
 		$mock_db_import = $this->getMockBuilder( \Boldgrid_Backup_Admin_Db_Import::class )
 					->setMethods( array( 'has_db_privileges' ) )
@@ -193,16 +216,19 @@ class Test_Boldgrid_Backup_Admin_Db_Import extends \WP_UnitTestCase {
 	public function test_fix_definer() {
 		$db_import = new \Boldgrid_Backup_Admin_Db_Import();
 
-		$expected_line = '/*!50013 DEFINER=`' . DB_USER . '`@`' . DB_HOST . '` SQL SECURITY DEFINER */';
 		$original_line = '/*!50013 DEFINER=`original_user`@`%` SQL SECURITY DEFINER */';
+		list( $definer_user, $definer_host ) = $this->expected_definer_account( $original_line );
+		$expected_line = '/*!50013 DEFINER=`' . $definer_user . '`@`' . $definer_host . '` SQL SECURITY DEFINER */';
 		$this->assertEquals( $expected_line, $db_import->fix_definer( $original_line ) );
 
-		$expected_line = '/*!50013 DEFINER=`' . DB_USER . '`@`' . DB_HOST . '` SQL SECURITY DEFINER */';
 		$original_line = '/*!50013 DEFINER=`original_user`@`' . DB_HOST . '` SQL SECURITY DEFINER */';
+		list( $definer_user, $definer_host ) = $this->expected_definer_account( $original_line );
+		$expected_line = '/*!50013 DEFINER=`' . $definer_user . '`@`' . $definer_host . '` SQL SECURITY DEFINER */';
 		$this->assertEquals( $expected_line, $db_import->fix_definer( $original_line ) );
 
-		$expected_line = '/*!50013 DEFINER=`' . DB_USER . '`@`' . DB_HOST . '` */';
 		$original_line = '/*!50013 DEFINER=`original_user`@`' . DB_HOST . '` */';
+		list( $definer_user, $definer_host ) = $this->expected_definer_account( $original_line );
+		$expected_line = '/*!50013 DEFINER=`' . $definer_user . '`@`' . $definer_host . '` */';
 		$this->assertEquals( $expected_line, $db_import->fix_definer( $original_line ) );
 	}
 
@@ -297,5 +323,67 @@ class Test_Boldgrid_Backup_Admin_Db_Import extends \WP_UnitTestCase {
 		$this->assertEquals( array( 'SELECT', 'INSERT', 'CREATE VIEW', 'SHOW VIEW' ), $mock_db_import->get_db_privileges() );
 		$this->assertEquals( array( 'ALL' ), $mock_db_import->get_db_privileges() );
 
+	}
+
+	/**
+	 * A PDO failure with no core logger returns false and keeps the SQL error text.
+	 */
+	public function test_exec_import_pdo_exception_without_core_returns_false() {
+		$importer = new \Boldgrid_Backup_Admin_Db_Import();
+		$sql      = 'SELECT 1;';
+		$pdo      = new class() extends PDO {
+			/**
+			 * Skip a real database connection.
+			 */
+			public function __construct() {}
+
+			/**
+			 * Fail the statement.
+			 *
+			 * @param string $statement SQL statement.
+			 * @return int|false
+			 */
+			public function exec( $statement ) {
+				unset( $statement );
+				throw new PDOException( 'bgbkup sample sql failure' );
+			}
+		};
+
+		$result = $importer->exec_import( $pdo, $sql );
+
+		$this->assertFalse( $result );
+		$this->assertStringContainsString( 'bgbkup sample sql failure', implode( "\n", $importer->errors ) );
+	}
+
+	/**
+	 * import_lines() returns false when a statement fails, instead of fatalling.
+	 */
+	public function test_import_lines_returns_false_when_statement_fails() {
+		$importer = new \Boldgrid_Backup_Admin_Db_Import();
+		$lines    = array( "SELECT 1 FROM bgbkup_missing_table;\n" );
+
+		$this->assertFalse( $importer->import_lines( $lines ) );
+	}
+
+	/**
+	 * import() of a failed statement stays false.
+	 *
+	 * Callers treat a non-empty array as success. A failed statement must stay false.
+	 */
+	public function test_import_failed_statement_returns_false() {
+		$importer = new \Boldgrid_Backup_Admin_Db_Import();
+		$file     = wp_tempnam( 'bgbkup-import-' );
+		$this->assertNotEmpty( $file );
+		file_put_contents( $file, "SELECT 1 FROM bgbkup_missing_table;\n" );
+
+		try {
+			$result = $importer->import( $file );
+		} finally {
+			if ( file_exists( $file ) ) {
+				unlink( $file );
+			}
+		}
+
+		$this->assertSame( false, $result );
 	}
 }
