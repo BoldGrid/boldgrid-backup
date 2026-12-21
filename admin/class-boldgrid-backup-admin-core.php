@@ -2608,15 +2608,28 @@ class Boldgrid_Backup_Admin_Core {
 		 */
 		do_action( 'boldgrid_backup_pre_restore', $info );
 
-		/*
-		 * Attempt to fix any permissions related issues before the restoration begins. If we're
-		 * unable to, the restoration may not continue.
+		/**
+		 * Attempt to make existing target files writable before extracting the archive.
+		 *
+		 * A chmod failure does not always prevent unzip_file() from succeeding (for example,
+		 * when the directory allows replacing files or the server environment permits writes
+		 * without chmod). Log any permission preparation errors and still attempt extraction,
+		 * surfacing the permission context if extraction fails.
 		 */
+		$permission_errors = array();
 		if ( class_exists( 'ZipArchive' ) ) {
 			if ( ! $this->restore_helper->set_writable_permissions( $info['filepath'] ) ) {
-				$error_message = $this->restore_helper->get_last_error();
-				$this->logger->add( $error_message );
-				return [ 'error' => $error_message ];
+				$permission_errors = $this->restore_helper->get_errors();
+				if ( empty( $permission_errors ) ) {
+					$last_error = $this->restore_helper->get_last_error();
+					if ( ! empty( $last_error ) ) {
+						$permission_errors = array( $last_error );
+					}
+				}
+				foreach ( $permission_errors as $permission_error ) {
+					$this->logger->add( $permission_error );
+				}
+				$this->logger->add( 'Proceeding with archive extraction despite permission preparation errors.' );
 			}
 		} else {
 			$this->logger->add( 'ZipArchive not available. Unable to set_writable_permissions. Trying restore anyways...' );
@@ -2645,9 +2658,36 @@ class Boldgrid_Backup_Admin_Core {
 				$message = $unzip_status->get_error_message();
 				$data    = $unzip_status->get_error_data();
 				$error   = sprintf( '%1$s%2$s', $message, is_string( $data ) && ! empty( $data ) ? ': ' . $data : '' );
+
+				$partial_notice = __( 'Archive extraction failed; your site may be only partially restored.', 'boldgrid-backup' );
+				if ( ! empty( $permission_errors ) ) {
+					$error = sprintf(
+						// translators: 1 The unzip error message, 2 Notice about partial restoration, 3 Permission preparation error details.
+						__( '%1$s %2$s Pre-restore permission check also reported: %3$s', 'boldgrid-backup' ),
+						$error,
+						$partial_notice,
+						implode( '; ', $permission_errors )
+					);
+				} else {
+					$error = sprintf( '%1$s %2$s', $error, $partial_notice );
+				}
 			}
 
-			return [ 'error' => $error ];
+			$this->logger->add( 'Restoration failed during archive extraction: ' . $error );
+			$this->restoring_archive_file = false;
+
+			$result = array(
+				'error' => $error,
+			);
+			if ( ! empty( $permission_errors ) ) {
+				$result['permission_errors'] = $permission_errors;
+			}
+
+			return $result;
+		}
+
+		if ( ! empty( $permission_errors ) ) {
+			$info['permission_errors'] = $permission_errors;
 		}
 
 		/**

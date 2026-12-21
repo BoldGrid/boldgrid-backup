@@ -136,6 +136,140 @@ class Test_Boldgrid_Backup_Admin_Restore_Helper extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Permission preparation continues through all archive entries after an individual chmod failure.
+	 */
+	public function test_set_writable_permissions_continues_after_chmod_failure() {
+		if ( ! class_exists( 'ZipArchive' ) ) {
+			$this->markTestSkipped( 'ZipArchive extension is required.' );
+		}
+
+		global $wp_filesystem;
+		$original_filesystem = $wp_filesystem;
+
+		$zip_path = WP_TEMP_DIR . '/bgbkup-perm-' . uniqid( '', true ) . '.zip';
+		$zip      = new ZipArchive();
+		$this->assertTrue( true === $zip->open( $zip_path, ZipArchive::CREATE | ZipArchive::OVERWRITE ) );
+		$zip->addFromString( 'bgbkup-perm-1.txt', 'one' );
+		$zip->addFromString( 'bgbkup-perm-2.txt', 'two' );
+		$zip->addFromString( 'bgbkup-perm-3.txt', 'three' );
+		$zip->close();
+
+		$failing = array(
+			ABSPATH . 'bgbkup-perm-1.txt',
+			ABSPATH . 'bgbkup-perm-3.txt',
+		);
+
+		$stub = new class( $failing ) {
+			public $chmod_calls = array();
+			private $failing;
+
+			public function __construct( array $failing ) {
+				$this->failing = $failing;
+			}
+
+			public function exists( $file ) {
+				return true;
+			}
+
+			public function chmod( $file ) {
+				$this->chmod_calls[] = $file;
+				return ! in_array( $file, $this->failing, true );
+			}
+		};
+
+		try {
+			$wp_filesystem = $stub;
+			$helper        = new Boldgrid_Backup_Admin_Restore_Helper();
+			$result        = $helper->set_writable_permissions( $zip_path );
+
+			$this->assertFalse( $result );
+			$this->assertSame(
+				array(
+					ABSPATH . 'bgbkup-perm-1.txt',
+					ABSPATH . 'bgbkup-perm-2.txt',
+					ABSPATH . 'bgbkup-perm-3.txt',
+				),
+				$stub->chmod_calls
+			);
+
+			$errors = $helper->get_errors();
+			$this->assertCount( 2, $errors );
+			$this->assertStringContainsString( 'bgbkup-perm-1.txt', $errors[0] );
+			$this->assertStringContainsString( 'bgbkup-perm-3.txt', $errors[1] );
+			$this->assertStringContainsString( 'bgbkup-perm-3.txt', $helper->get_last_error() );
+		} finally {
+			$wp_filesystem = $original_filesystem;
+			if ( file_exists( $zip_path ) ) {
+				unlink( $zip_path );
+			}
+		}
+	}
+
+	/**
+	 * Opening an invalid archive returns false and records an error instead of treating the ZipArchive error code as truthy.
+	 */
+	public function test_set_writable_permissions_returns_false_for_missing_archive() {
+		if ( ! class_exists( 'ZipArchive' ) ) {
+			$this->markTestSkipped( 'ZipArchive extension is required.' );
+		}
+
+		$missing_path = WP_TEMP_DIR . '/bgbkup-missing-' . uniqid( '', true ) . '.zip';
+		$helper       = new Boldgrid_Backup_Admin_Restore_Helper();
+		$result       = $helper->set_writable_permissions( $missing_path );
+
+		$this->assertFalse( $result );
+		$this->assertCount( 1, $helper->get_errors() );
+		$this->assertStringContainsString( $missing_path, $helper->get_last_error() );
+	}
+
+	/**
+	 * Permission preparation returns true with no errors when all existing archive entries are chmodded.
+	 */
+	public function test_set_writable_permissions_returns_true_on_success() {
+		if ( ! class_exists( 'ZipArchive' ) ) {
+			$this->markTestSkipped( 'ZipArchive extension is required.' );
+		}
+
+		global $wp_filesystem;
+		$original_filesystem = $wp_filesystem;
+
+		$zip_path = WP_TEMP_DIR . '/bgbkup-perm-ok-' . uniqid( '', true ) . '.zip';
+		$zip      = new ZipArchive();
+		$this->assertTrue( true === $zip->open( $zip_path, ZipArchive::CREATE | ZipArchive::OVERWRITE ) );
+		$zip->addFromString( 'bgbkup-ok-1.txt', 'one' );
+		$zip->addFromString( 'bgbkup-ok-2.txt', 'two' );
+		$zip->close();
+
+		$stub = new class() {
+			public $chmod_calls = array();
+
+			public function exists( $file ) {
+				return true;
+			}
+
+			public function chmod( $file ) {
+				$this->chmod_calls[] = $file;
+				return true;
+			}
+		};
+
+		try {
+			$wp_filesystem = $stub;
+			$helper        = new Boldgrid_Backup_Admin_Restore_Helper();
+			$result        = $helper->set_writable_permissions( $zip_path );
+
+			$this->assertTrue( $result );
+			$this->assertSame( array(), $helper->get_errors() );
+			$this->assertCount( 2, $stub->chmod_calls );
+		} finally {
+			$wp_filesystem = $original_filesystem;
+			if ( file_exists( $zip_path ) ) {
+				unlink( $zip_path );
+			}
+		}
+	}
+
+	/**
 	 * Create a monitored file under ABSPATH and return its path.
 	 *
 	 * @param string $name    Monitor key and filename stem.
