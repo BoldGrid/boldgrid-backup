@@ -25,7 +25,7 @@ class Boldgrid_Backup_Admin_Restore_Helper {
 	 * @access private
 	 * @var array
 	 */
-	private $errors;
+	private $errors = array();
 
 	/**
 	 * Whether or not we are doing cron.
@@ -67,6 +67,17 @@ class Boldgrid_Backup_Admin_Restore_Helper {
 	 */
 	public function __construct() {
 		$this->doing_cron = defined( 'DOING_CRON' ) && DOING_CRON;
+	}
+
+	/**
+	 * Get all error messages.
+	 *
+	 * @since 1.17.6
+	 *
+	 * @return array
+	 */
+	public function get_errors() {
+		return is_array( $this->errors ) ? $this->errors : array();
 	}
 
 	/**
@@ -238,35 +249,46 @@ class Boldgrid_Backup_Admin_Restore_Helper {
 	public function set_writable_permissions( $archive_filepath ) {
 		global $wp_filesystem;
 
-		$zip = new ZipArchive();
+		$this->errors = array();
 
-		if ( $zip->open( $archive_filepath ) ) {
-			for ( $i = 0; $i < $zip->numFiles; $i++ ) { // phpcs:ignore WordPress.NamingConventions.ValidVariableName
-				$data = $zip->statIndex( $i );
+		$zip    = new ZipArchive();
+		$opened = $zip->open( $archive_filepath );
 
-				if ( empty( $data['name'] ) ) {
-					continue;
-				}
+		if ( true !== $opened ) {
+			$this->errors[] = sprintf(
+				// translators: 1 The path to an archive file that could not be opened.
+				__( 'Unable to open archive to check file permissions: %1$s', 'boldgrid-backup' ),
+				$archive_filepath
+			);
+			return false;
+		}
 
-				$full_path = ABSPATH . $data['name'];
+		for ( $i = 0; $i < $zip->numFiles; $i++ ) { // phpcs:ignore WordPress.NamingConventions.ValidVariableName
+			$data = $zip->statIndex( $i );
 
-				// If the file does not exists, no need to check its permissions.
-				if ( ! $wp_filesystem->exists( $full_path ) ) {
-					continue;
-				}
+			if ( empty( $data['name'] ) ) {
+				continue;
+			}
 
-				if ( ! $wp_filesystem->chmod( $full_path ) ) {
-					$this->errors[] = sprintf(
-						// translators: 1 The path to a file that cannot be restored due to file permissions.
-						__( 'Permission denied. Unable to restore the following file: %1$s', 'boldgrid-backup' ),
-						$full_path
-					);
-					return false;
-				}
+			$full_path = ABSPATH . $data['name'];
+
+			// If the file does not exist, no need to check its permissions.
+			if ( ! $wp_filesystem->exists( $full_path ) ) {
+				continue;
+			}
+
+			if ( ! $wp_filesystem->chmod( $full_path ) ) {
+				$this->errors[] = sprintf(
+					// translators: 1 The path to a file that cannot be restored due to file permissions.
+					__( 'Permission denied. Unable to restore the following file: %1$s', 'boldgrid-backup' ),
+					$full_path
+				);
 			}
 		}
 
-		return true;
+		$zip->close();
+
+		return empty( $this->errors );
 	}
 
 	/**
