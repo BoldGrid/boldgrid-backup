@@ -137,7 +137,10 @@ Have a problem? First, take a look at our [Getting Started](https://www.boldgrid
 For the full changelog, including releases before 1.17.0, see the changelog.txt file included with the plugin.
 
 = 1.17.6 =
+Release Date: Dec 22, 2026
 * Notice: Added a dismissible admin notice that development and support for this product are ending.
+* Bug Fix: Continue restore even if writable permissions cannot be set.
+* Bug Fix: Ensure auto-updates apply to newly installed plugins and themes.
 
 = 1.17.5 =
 Release Date: Nov 25, 2026

@@ -989,7 +989,7 @@ class Boldgrid_Backup_Admin_Cron {
 		);
 		$pipes       = array();
 
-		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.system_calls_proc_open
+		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.system_calls_proc_open, Generic.PHP.ForbiddenFunctions.Found -- Required to read system crontab.
 		$process = proc_open( array( 'crontab', '-l' ), $descriptors, $pipes );
 
 		if ( ! is_resource( $process ) ) {
@@ -1000,13 +1000,13 @@ class Boldgrid_Backup_Admin_Cron {
 			);
 		}
 
-		fclose( $pipes[0] );
+		fclose( $pipes[0] ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Closing proc_open pipe.
 
 		$stdout = stream_get_contents( $pipes[1] );
-		fclose( $pipes[1] );
+		fclose( $pipes[1] ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Closing proc_open pipe.
 
 		$stderr = stream_get_contents( $pipes[2] );
-		fclose( $pipes[2] );
+		fclose( $pipes[2] ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Closing proc_open pipe.
 
 		$code = proc_close( $process );
 
@@ -1103,7 +1103,7 @@ class Boldgrid_Backup_Admin_Cron {
 		$code = 1;
 
 		if ( 'passthru' === $function ) {
-			// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.system_calls_passthru
+			// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.system_calls_passthru, Generic.PHP.ForbiddenFunctions.Found -- Required to read system crontab.
 			passthru( 'crontab -l 2>&1', $code );
 		} else {
 			// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.system_calls_system
